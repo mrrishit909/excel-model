@@ -11,6 +11,8 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
+from openpyxl.chart.shapes import GraphicalProperties
+from openpyxl.drawing.line import LineProperties
 from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.workbook.defined_name import DefinedName
@@ -202,7 +204,7 @@ def forecast(wb):
         put(ws, f"{c}8", f"={c}6*Inputs!$F$14", fmt=NUM)
         put(ws, f"{c}9", f"={c}7-{c}8", BOLD, NUM)
         put(ws, f"{c}10", f"={c}9*Inputs!$F$18", fmt=NUM)
-        put(ws, f"{c}11", f"={c}9-{c}10", fmt=NUM)
+        put(ws, f"{c}11", f"={c}9*(1-Inputs!$F$18)", fmt=NUM)
         put(ws, f"{c}12", f"={c}6*Inputs!$F$15", fmt=NUM)
         put(ws, f"{c}13", f"={c}6*Inputs!$F$16", fmt=NUM)
         put(ws, f"{c}14", f"={c}6*Inputs!$F$17", fmt=NUM)
@@ -213,18 +215,30 @@ def forecast(wb):
 
     # chart data: revenue in $ billions, actual and forecast
     put(ws, "B20", "Chart data: revenue ($ billions)", BOLD)
+    put(ws, "C20", "Actual", BOLD)
+    put(ws, "D20", "Forecast", BOLD)
     years = ["FY2021", "FY2022", "FY2023", "FY2024", "FY2025", "FY2026", "FY2027", "FY2028", "FY2029", "FY2030"]
-    refs = [f"=Historicals!{c}4/1000" for c in HIST] + [f"={c}6/1000" for c in cols]
-    for i, (y, ref) in enumerate(zip(years, refs)):
+    for i, y in enumerate(years):
         put(ws, f"B{21 + i}", y)
-        put(ws, f"C{21 + i}", ref, GREEN if "Historicals" in ref else BLACK, "#,##0.0")
+        if i < 5:
+            put(ws, f"C{21 + i}", f"=Historicals!{HIST[i]}4/1000", GREEN, "#,##0.0")
+        else:
+            put(ws, f"D{21 + i}", f"={cols[i - 5]}6/1000", fmt="#,##0.0")
     chart = BarChart()
-    chart.title = "Revenue, $ billions (FY2021-25 actual, FY2026-30 forecast)"
-    chart.add_data(Reference(ws, min_col=3, min_row=21, max_row=30), titles_from_data=False)
+    chart.title = "Revenue, $ billions"
+    chart.grouping, chart.overlap = "clustered", 100             # one bar per year; colour says actual or forecast
+    chart.add_data(Reference(ws, min_col=3, max_col=4, min_row=20, max_row=30), titles_from_data=True)
     chart.set_categories(Reference(ws, min_col=2, min_row=21, max_row=30))
-    chart.legend = None
+    for series, color in zip(chart.series, ["1F4E79", "8FB8E8"]):
+        series.graphicalProperties = GraphicalProperties(solidFill=color, ln=LineProperties(noFill=True))
+    chart.y_axis.majorGridlines.spPr = GraphicalProperties(ln=LineProperties(solidFill="D9D9D9"))
+    chart.y_axis.delete = False
+    chart.y_axis.scaling.min = 0                                 # bars start at zero, or growth looks bigger than it is
+    chart.y_axis.numFmt = "0"
+    chart.x_axis.delete = False
+    chart.legend.position = "r"
     chart.height, chart.width = 8, 18
-    ws.add_chart(chart, "E20")
+    ws.add_chart(chart, "F20")
     ws.freeze_panes = "C4"
 
 
@@ -279,7 +293,7 @@ def dcf(wb):
 
 def checks(wb):
     ws = wb.create_sheet("Checks")
-    ws.column_dimensions["B"].width = 62
+    ws.column_dimensions["B"].width = 72
     ws.column_dimensions["C"].width = 22
     put(ws, "B2", "Model checks", TITLE)
     put(ws, "B3", "Overall", BOLD)
@@ -289,7 +303,7 @@ def checks(wb):
          "ABS(Historicals!F8-Historicals!F9),ABS(Historicals!G8-Historicals!G9))<1"),
         ("Scenario is 1, 2 or 3", "=AND(Inputs!C4>=1,Inputs!C4<=3,INT(Inputs!C4)=Inputs!C4)"),
         ("WACC is above terminal growth", "=Inputs!C7>Inputs!C8"),
-        ("Sensitivity grid at the live WACC and growth = DCF result (when inputs are on the grid)",
+        ("Sensitivity grid's 8% / 3% cell = DCF result (when those are the live inputs)",
          "=IF(AND(Inputs!C7=0.08,Inputs!C8=0.03),ABS(DCF!E26-DCF!C17)<0.005,TRUE)"),
         ("Forecast revenue grows from FY2025 actual", "=Forecast!D6>0"),
         ("Equity value per share is a number", "=ISNUMBER(DCF!C17)"),
@@ -298,11 +312,14 @@ def checks(wb):
         put(ws, f"B{r}", label)
         put(ws, f"C{r}", f)
     put(ws, "C3", f'=IF(AND(C5:C{4 + len(rows)}),"ALL CHECKS PASS","CHECK FAILED")', BOLD)
-    red, green = PatternFill("solid", fgColor="F8D7DA"), PatternFill("solid", fgColor="D4EDDA")
-    ws.conditional_formatting.add(f"C3:C{4 + len(rows)}", CellIsRule(operator="equal", formula=['"CHECK FAILED"'], fill=red))
-    ws.conditional_formatting.add(f"C3:C{4 + len(rows)}", CellIsRule(operator="equal", formula=["FALSE"], fill=red))
-    ws.conditional_formatting.add(f"C3:C{4 + len(rows)}", CellIsRule(operator="equal", formula=['"ALL CHECKS PASS"'], fill=green))
-    ws.conditional_formatting.add(f"C3:C{4 + len(rows)}", CellIsRule(operator="equal", formula=["TRUE"], fill=green))
+    # conditional-format fills need start/end colours (a plain fgColor fill shows nothing in Excel)
+    red = PatternFill(start_color="F8D7DA", end_color="F8D7DA", fill_type="solid")
+    green = PatternFill(start_color="D4EDDA", end_color="D4EDDA", fill_type="solid")
+    ws.conditional_formatting.add("C3", CellIsRule(operator="equal", formula=['"CHECK FAILED"'], fill=red))
+    ws.conditional_formatting.add("C3", CellIsRule(operator="equal", formula=['"ALL CHECKS PASS"'], fill=green))
+    checks_range = f"C5:C{4 + len(rows)}"          # not C4: Excel treats a blank cell as FALSE
+    ws.conditional_formatting.add(checks_range, CellIsRule(operator="equal", formula=["FALSE"], fill=red))
+    ws.conditional_formatting.add(checks_range, CellIsRule(operator="equal", formula=["TRUE"], fill=green))
 
 
 def main():

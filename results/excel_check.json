@@ -1,0 +1,23 @@
+{
+  "Base": {
+    "per_share": 255.290750982574,
+    "enterprise_value": 104058.0919093,
+    "fy2030_revenue": 356596.5747016,
+    "fy2030_fcf": 5914.515607131258,
+    "checks": "ALL CHECKS PASS"
+  },
+  "Upside": {
+    "per_share": 304.159647822042,
+    "enterprise_value": 125795.1238302,
+    "fy2030_revenue": 382660.2751954,
+    "fy2030_fcf": 7183.953109624336,
+    "checks": "ALL CHECKS PASS"
+  },
+  "Downside": {
+    "per_share": 186.325934502566,
+    "enterprise_value": 73382.33464454,
+    "fy2030_revenue": 320149.6916331,
+    "fy2030_fcf": 4140.245258254987,
+    "checks": "ALL CHECKS PASS"
+  }
+}
